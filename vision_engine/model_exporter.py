@@ -1,7 +1,8 @@
-"""Export YOLOv8n PyTorch weights to OpenVINO FP16 IR format for CPU inference."""
+"""Export YOLOv8n PyTorch weights to OpenVINO FP32 IR format for CPU inference."""
 
 from __future__ import annotations
 
+import argparse
 import os
 import shutil
 import sys
@@ -33,18 +34,38 @@ def is_valid_openvino_model_dir(model_dir: str | Path) -> bool:
     return has_xml and has_bin
 
 
+def _metadata_matches(model_dir: Path, imgsz: int) -> bool:
+    """Return True if metadata.yaml in model_dir matches the requested imgsz."""
+    meta_path = model_dir / "metadata.yaml"
+    if not meta_path.is_file():
+        return False
+    text = meta_path.read_text(encoding="utf-8", errors="ignore")
+    return f"[{imgsz}, {imgsz}]" in text or f"- {imgsz}\n" in text
+
+
 def export_yolov8n_openvino(
     models_dir: str | Path = DEFAULT_MODELS_DIR,
-    imgsz: int = 640,
-    half: bool = True,
+    imgsz: int = 320,
+    half: bool = False,
+    force: bool = False,
 ) -> Path:
-    """Ensure models/yolov8n_openvino_model/ exists, exporting YOLOv8n FP16 if missing."""
+    """Ensure models/yolov8n_openvino_model/ exists, exporting YOLOv8n FP32 320px IR."""
     models_path = Path(models_dir)
     target_dir = models_path / DEFAULT_OPENVINO_DIR_NAME
 
-    if is_valid_openvino_model_dir(target_dir):
-        print(f"OpenVINO model already exists at {target_dir}; skipping export.")
+    if (
+        not force
+        and is_valid_openvino_model_dir(target_dir)
+        and _metadata_matches(target_dir, imgsz)
+    ):
+        print(
+            f"OpenVINO model already exists at {target_dir} (imgsz={imgsz}); skipping export."
+        )
         return target_dir
+
+    if target_dir.exists():
+        print(f"Removing existing OpenVINO directory at {target_dir} before re-export...")
+        shutil.rmtree(target_dir)
 
     models_path.mkdir(parents=True, exist_ok=True)
     pt_path = models_path / DEFAULT_PT_NAME
@@ -70,7 +91,30 @@ def export_yolov8n_openvino(
 
 def main() -> None:
     """CLI entry point for OpenVINO model export."""
-    exported_dir = export_yolov8n_openvino()
+    parser = argparse.ArgumentParser(description="Export YOLOv8n to OpenVINO IR.")
+    parser.add_argument(
+        "--imgsz",
+        type=int,
+        default=320,
+        help="Input square image size for OpenVINO export (default: 320).",
+    )
+    parser.add_argument(
+        "--half",
+        action="store_true",
+        default=False,
+        help="Export FP16 instead of native CPU FP32 (default: False).",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        default=True,
+        help="Overwrite existing OpenVINO directory (default: True).",
+    )
+    args = parser.parse_args()
+
+    exported_dir = export_yolov8n_openvino(
+        imgsz=args.imgsz, half=args.half, force=args.force
+    )
     for artifact in sorted(exported_dir.iterdir()):
         if artifact.is_file():
             size_mb = artifact.stat().st_size / (1024.0 * 1024.0)

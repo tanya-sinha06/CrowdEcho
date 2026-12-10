@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -72,7 +73,8 @@ class CrowdVisionEngine:
         fallback_weights: str | Path = PROJECT_ROOT / "models" / "yolov8n.pt",
         shared_state_dir: str | Path = PROJECT_ROOT / "shared_state",
         evidence_clips_dir: str | Path = PROJECT_ROOT / "evidence_clips",
-        vid_stride: int = 2,
+        vid_stride: int = 3,
+        imgsz: int = 320,
         conf_threshold: float = 0.35,
         tracker_config: str = "bytetrack.yaml",
         ema_alpha: float = 0.3,
@@ -95,6 +97,7 @@ class CrowdVisionEngine:
         self.evidence_clips_dir.mkdir(parents=True, exist_ok=True)
 
         self.vid_stride = max(1, int(vid_stride))
+        self.imgsz = max(32, int(imgsz))
         self.conf_threshold = float(conf_threshold)
         self.tracker_config = tracker_config
         self.ema_alpha = float(ema_alpha)
@@ -133,8 +136,21 @@ class CrowdVisionEngine:
         if is_valid_openvino_model_dir(self.model_dir):
             try:
                 ov_model = YOLO(str(self.model_dir), task="detect")
-                dummy = np.zeros((640, 640, 3), dtype=np.uint8)
-                ov_model.predict(dummy, imgsz=640, verbose=False)
+                dummy = np.zeros((self.imgsz, self.imgsz, 3), dtype=np.uint8)
+                ov_model.track(
+                    dummy,
+                    persist=True,
+                    tracker=self.tracker_config,
+                    classes=[0],
+                    conf=self.conf_threshold,
+                    imgsz=self.imgsz,
+                    verbose=False,
+                )
+                predictor = getattr(ov_model, "predictor", None)
+                trackers = getattr(predictor, "trackers", None) if predictor else None
+                if trackers:
+                    for tracker in trackers:
+                        tracker.reset()
                 return "openvino", ov_model
             except Exception as exc:
                 print(
@@ -234,6 +250,13 @@ class CrowdVisionEngine:
         tmp_path = path.with_name(path.name + ".tmp")
         tmp_path.write_bytes(encoded.tobytes())
         os.replace(tmp_path, path)
+
+    def _emit_outputs(
+        self, telemetry: dict[str, Any], annotated: NDArray[np.uint8]
+    ) -> None:
+        """Atomically persist telemetry.json and latest_frame.jpg."""
+        self.atomic_write_json(self.shared_state_dir / "telemetry.json", telemetry)
+        self.atomic_write_jpeg(self.shared_state_dir / "latest_frame.jpg", annotated)
 
     def _extract_tracked_boxes(
         self, results: Any
@@ -416,6 +439,7 @@ class CrowdVisionEngine:
             tracker=self.tracker_config,
             classes=[0],
             conf=self.conf_threshold,
+            imgsz=self.imgsz,
             verbose=False,
         )
         detections = self._extract_tracked_boxes(results)
@@ -575,8 +599,7 @@ class CrowdVisionEngine:
         }
 
         if write_outputs:
-            self.atomic_write_json(self.shared_state_dir / "telemetry.json", telemetry)
-            self.atomic_write_jpeg(self.shared_state_dir / "latest_frame.jpg", annotated)
+            self._emit_outputs(telemetry, annotated)
 
         return telemetry, annotated
 
@@ -602,6 +625,9 @@ class CrowdVisionEngine:
         raw_frames_read = 0
         processed_frames = 0
         last_telemetry: dict[str, Any] = {}
+        last_annotated: NDArray[np.uint8] | None = None
+        pending_write: Future[None] | None = None
+        io_pool = ThreadPoolExecutor(max_workers=1) if write_outputs else None
         start_wall = time.perf_counter()
 
         try:
@@ -621,27 +647,39 @@ class CrowdVisionEngine:
                         else 0.0
                     )
                     video_ts = float(raw_frames_read) / self._stream_fps
-                    last_telemetry, _ = self.process_frame(
+                    last_telemetry, last_annotated = self.process_frame(
                         frame=frame,
                         timestamp=video_ts,
                         wall_fps=current_stream_fps,
-                        write_outputs=write_outputs,
+                        write_outputs=False,
                     )
+                    if io_pool is not None and (
+                        pending_write is None or pending_write.done()
+                    ):
+                        if pending_write is not None:
+                            pending_write.result()
+                        pending_write = io_pool.submit(
+                            self._emit_outputs,
+                            dict(last_telemetry),
+                            last_annotated.copy(),
+                        )
                     processed_frames += 1
 
                 raw_frames_read += 1
         finally:
             cap.release()
+            if pending_write is not None:
+                pending_write.result()
+            if io_pool is not None:
+                io_pool.shutdown(wait=True)
 
         total_elapsed = max(1e-6, time.perf_counter() - start_wall)
         effective_stream_fps = float(raw_frames_read) / total_elapsed
         inference_fps = float(processed_frames) / total_elapsed
 
-        if write_outputs and last_telemetry:
+        if write_outputs and last_telemetry and last_annotated is not None:
             last_telemetry["fps"] = round(effective_stream_fps, 2)
-            self.atomic_write_json(
-                self.shared_state_dir / "telemetry.json", last_telemetry
-            )
+            self._emit_outputs(last_telemetry, last_annotated)
 
         return {
             "backend": self.backend,
@@ -671,8 +709,14 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--vid-stride",
         type=int,
-        default=2,
-        help="Process every N-th frame (default: 2).",
+        default=3,
+        help="Process every N-th frame (default: 3).",
+    )
+    parser.add_argument(
+        "--imgsz",
+        type=int,
+        default=320,
+        help="Inference image size (default: 320).",
     )
     parser.add_argument(
         "--sop",
@@ -695,6 +739,7 @@ def main() -> None:
         sop_path=args.sop,
         model_dir=args.model_dir,
         vid_stride=args.vid_stride,
+        imgsz=args.imgsz,
     )
     summary = engine.process_video(
         video_source=source,
