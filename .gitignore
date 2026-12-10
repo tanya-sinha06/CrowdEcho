@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+models/
+evidence_clips/*.mp4
+shared_state/*.mp4
+shared_state/*.jpg
+shared_state/*.json
+*.db

@@ -1,0 +1,124 @@
+{
+  "venue_id": "station_central_01",
+  "venue_name": "Central Railway Station Concourse",
+  "frame_resolution": {
+    "width": 1280,
+    "height": 720
+  },
+  "zones": [
+    {
+      "zone_id": "zone_platform_bridge",
+      "name": "Platform Overbridge",
+      "area_sqm": 48.0,
+      "max_safe_density_sqm": 3.5,
+      "polygon_px": [
+        [120, 180],
+        [560, 180],
+        [600, 480],
+        [60, 480]
+      ],
+      "homography_src_px": [
+        [120, 180],
+        [560, 180],
+        [600, 480],
+        [60, 480]
+      ],
+      "homography_dst_meters": [
+        [0.0, 0.0],
+        [12.0, 0.0],
+        [12.0, 4.0],
+        [0.0, 4.0]
+      ],
+      "adjacent_zones": [
+        "zone_ticket_hall",
+        "zone_north_exit"
+      ],
+      "alternate_exits": [
+        "South Footbridge (Platforms 4-6)",
+        "West Subway Underpass"
+      ],
+      "sop_actions": [
+        "Switch Platform Overbridge digital signage to one-way egress toward South Footbridge.",
+        "Deploy two station marshals to the bridge stairwell landing to meter incoming platform foot traffic.",
+        "Broadcast automated PA announcement directing arriving passengers to West Subway Underpass.",
+        "Temporarily hold non-boarding entry turnstiles feeding Platform Overbridge until density drops below 2.5 ppl/sqm."
+      ]
+    },
+    {
+      "zone_id": "zone_north_exit",
+      "name": "North Exit Concourse",
+      "area_sqm": 60.0,
+      "max_safe_density_sqm": 3.5,
+      "polygon_px": [
+        [660, 160],
+        [1160, 160],
+        [1220, 480],
+        [640, 480]
+      ],
+      "homography_src_px": [
+        [660, 160],
+        [1160, 160],
+        [1220, 480],
+        [640, 480]
+      ],
+      "homography_dst_meters": [
+        [0.0, 0.0],
+        [10.0, 0.0],
+        [10.0, 6.0],
+        [0.0, 6.0]
+      ],
+      "adjacent_zones": [
+        "zone_platform_bridge",
+        "zone_ticket_hall"
+      ],
+      "alternate_exits": [
+        "East Taxi Plaza Gate",
+        "North-West Emergency Egress Gate B"
+      ],
+      "sop_actions": [
+        "Lock all North Exit fare gates in free-egress open position to eliminate exit bottlenecking.",
+        "Open North-West Emergency Egress Gate B and assign security staff to guide exiting commuters.",
+        "Divert incoming pedestrian entry from North Plaza toward East Taxi Plaza Gate.",
+        "Clear any stationary luggage queues or vendor obstructions within 10 meters of the exit doors."
+      ]
+    },
+    {
+      "zone_id": "zone_ticket_hall",
+      "name": "Main Ticket Hall",
+      "area_sqm": 120.0,
+      "max_safe_density_sqm": 3.5,
+      "polygon_px": [
+        [140, 500],
+        [1140, 500],
+        [1240, 700],
+        [40, 700]
+      ],
+      "homography_src_px": [
+        [140, 500],
+        [1140, 500],
+        [1240, 700],
+        [40, 700]
+      ],
+      "homography_dst_meters": [
+        [0.0, 0.0],
+        [15.0, 0.0],
+        [15.0, 8.0],
+        [0.0, 8.0]
+      ],
+      "adjacent_zones": [
+        "zone_platform_bridge",
+        "zone_north_exit"
+      ],
+      "alternate_exits": [
+        "South Main Concourse Doors",
+        "East Commuter Annex"
+      ],
+      "sop_actions": [
+        "Extend retractable stanchion lanes to separate counter-flow queues at ticket kiosks.",
+        "Route un-ticketed commuters to mobile QR kiosks in the East Commuter Annex.",
+        "Open South Main Concourse Doors for overflow cross-ventilation and crowd dispersal.",
+        "Alert station control supervisor to stagger platform boarding announcements by 5 minutes."
+      ]
+    }
+  ]
+}
